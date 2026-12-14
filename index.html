@@ -147,7 +147,9 @@
 <div><strong>機械手臂關節座標</strong><span>J1～J6：六個旋轉關節；本畫面僅標示關節編號，沒有 J1～J6 實測角度資料。</span></div>
 <div><strong>路徑／工具座標</strong><span>X、Y、Z：TCP 位置（mm）；A、B：工具姿態角（°）。</span></div>
 <div><strong>負載通道</strong><span>X、Y、Z：力（N）；A、B：力矩（N·m）。這是五通道估值，不是 J1～J6 關節扭矩。</span></div>
-</section><section id="compare" hidden><div class="reason"><strong>三種路徑總覽</strong><small>先看各路徑的設計取向，再使用下方指標選單比較數據。三組資料的循環時間皆為 9.60 s；路徑較短不等於本次循環時間一定較短。</small></div><div class="compare-wrap"><div id="panels"></div></div><section class="card metric-compare">
+</section><section id="compare" hidden>
+<div class="reason"><strong>三種路徑總覽</strong><small>先看各路徑的設計取向，再使用下方指標選單比較數據。三組資料的循環時間皆為 9.60 s；路徑較短不等於本次循環時間一定較短。</small></div><div class="compare-wrap"><div id="panels"></div></div>
+<section class="card metric-compare">
 <h2>三路徑互動比較</h2>
 <p class="quiz-instruction">所有比較項目列在下方。請逐列選擇你認為表現最佳的路徑；作答後才會揭示該項目的數據、正確答案與判斷說明。</p>
 <div id="metricTable" class="quiz-table-wrap"></div>
@@ -169,7 +171,18 @@ function scene(row,idx,routeKey=route,canvasId="world"){
  const [g,w,h]=surface(canvasId);
  const sx=w/505, sy=h/320;
  const X=v=>v*sx, Y=v=>v*sy;
- const phase=row[1], rows=data[routeKey], tip=row.slice(2,5);
+ const phase=row[1], rows=data[routeKey];
+ // P1 保持原始動畫；P2/P3 將同一時間點相對 P1 的中段 XYZ 偏移放大 4 倍。
+ // 起點、放件端點及循環端點不偏移，三組仍由同一位置開始並在同一位置完成。
+ const rowIndex=Math.max(0,Math.min(rows.length-1,idx));
+ const reference=data.P1[rowIndex];
+ const visualFactor=4;
+ const endpoint=(rowIndex===0 || rowIndex===rows.length-1 || row[1]===0 || row[1]===6);
+ const visualRow=row.slice();
+ if(routeKey!=='P1' && !endpoint){
+  for(let axis=2;axis<=4;axis++)visualRow[axis]=reference[axis]+(row[axis]-reference[axis])*visualFactor;
+ }
+ const tip=visualRow.slice(2,5);
  // 視覺安全高度補償：原始資料在搬運段維持 Z=115，但以目前孔座/棒件尺寸會貼近孔座側壁。
  // 只調整側視動畫的搬運高度，不改動原始 XYZ/負載資料；離開取件後平順抬高，抵達孔口前再回到原始對準高度。
  const phaseRows=rows.filter(r=>r[1]===2||r[1]===3);
@@ -241,6 +254,11 @@ function scene(row,idx,routeKey=route,canvasId="world"){
  text('插入孔座（剖面）',socketX,socketSurface+Y(31),'#d8e9df',12,'center');
  // 依原始 XYZ 軌跡畫出實際 TCP 路徑；以虛線標示完整路徑，亮線標示已走過路徑
  const planned=rows.map((r,i)=>{
+  const ref=data.P1[i], endPoint=(i===0 || i===rows.length-1 || r[1]===0 || r[1]===6);
+  const plotted=r.slice();
+  if(routeKey!=='P1' && !endPoint){
+   for(let axis=2;axis<=4;axis++)plotted[axis]=ref[axis]+(r[axis]-ref[axis])*4;
+  }
   let lift=0;
   if(r[1]===2){
    const moving=rows.filter(q=>q[1]===2),u=Math.max(0,Math.min(1,(r[0]-moving[0][0])/Math.max(.001,moving[moving.length-1][0]-moving[0][0])));
@@ -249,34 +267,39 @@ function scene(row,idx,routeKey=route,canvasId="world"){
    const aligning=rows.filter(q=>q[1]===4),u=Math.max(0,Math.min(1,(r[0]-aligning[0][0])/Math.max(.001,aligning[aligning.length-1][0]-aligning[0][0])));
    lift=30*(1-u);
   }
-  return {x:mapX(r[2]),y:mapY(r[4]+lift)};
+  return {x:mapX(plotted[2]),y:mapY(plotted[4]+lift)};
  });
  if(planned.length){
   g.save();g.beginPath();planned.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));
-  g.strokeStyle='#648b7c';g.lineWidth=2;g.setLineDash([5*sx,5*sx]);g.stroke();g.restore();
+  g.strokeStyle=routeKey==='P1'?'#58b9f2':routeKey==='P2'?'#f2b544':'#c18be8';g.lineWidth=2.8;g.setLineDash([6*sx,4*sx]);g.stroke();g.restore();
   if(idx>0){g.save();g.beginPath();planned.slice(0,idx+1).forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));
-   g.strokeStyle='#72e3bb';g.lineWidth=3;g.setLineDash([]);g.stroke();g.restore();}
+   g.strokeStyle=routeKey==='P1'?'#58b9f2':routeKey==='P2'?'#f2b544':'#c18be8';g.lineWidth=3.8;g.setLineDash([]);g.stroke();g.restore();}
  }
  // 關節式手臂示意：J1 底座、J2 肩、J3 肘；J4～J6 以固定姿態腕部外殼簡化呈現。
- // 以固定長度二連桿計算側視肘部；這是近似逆運動學示意，不宣稱為原廠六軸逆運動學。J4～J6 無獨立角度資料，腕部維持固定姿態。
+ // 以固定長度二連桿計算側視肘部；若目標超出工作範圍，工具停在可達邊界並標示偏差。這是近似示意，不宣稱為原廠六軸逆運動學。J4～J6 無獨立角度資料，腕部維持固定姿態。
  // 本視覺模型為依現有 XYZ/A/B 資料建立的近似運動學示意，非原廠 DH/CAD 模型。
  const closed=phase>=1&&phase<6;
  const jawLen=Y(11);
- const wrist={x:tcp.x-X(3),y:tcp.y-Y(28)};
- // 固定長度二連桿側視逆運動學：上臂與前臂長度在整段動畫中保持不變。
- // 以腕部中心作為第二連桿目標，使用固定的同一肘部解分支，避免逐幀翻肘。
+ const wristTarget={x:tcp.x-X(3),y:tcp.y-Y(28)};
+ // 固定長度二連桿側視逆運動學：兩支連桿的幾何長度在所有影格保持固定。
+ // 重要修正：若 TCP 目標超出可達範圍，必須連同末端工具一起投影到可達邊界，
+ // 不能只在計算肘部時夾限距離、卻仍把前臂接到原目標，否則畫面會像連桿伸縮。
  const L1=X(155), L2=X(135);
- const dx=wrist.x-shoulder.x, dy=wrist.y-shoulder.y;
+ const dx=wristTarget.x-shoulder.x, dy=wristTarget.y-shoulder.y;
  const d=Math.max(1,Math.hypot(dx,dy));
- // 若目標略超出工作空間，僅將腕部目標投影至可達邊界；正常工作路徑應落在此範圍內。
- const dSafe=Math.max(Math.abs(L1-L2)+1,Math.min(L1+L2-1,d));
+ const minReach=Math.abs(L1-L2)+1, maxReach=L1+L2-1;
+ const reachDistance=Math.max(minReach,Math.min(maxReach,d));
  const ux=dx/d, uy=dy/d;
- const along=(L1*L1-L2*L2+dSafe*dSafe)/(2*dSafe);
+ const wrist={x:shoulder.x+ux*reachDistance,y:shoulder.y+uy*reachDistance};
+ const along=(L1*L1-L2*L2+reachDistance*reachDistance)/(2*reachDistance);
  const height=Math.sqrt(Math.max(0,L1*L1-along*along));
  const elbow={
   x:shoulder.x+ux*along+uy*height,
   y:shoulder.y+uy*along-ux*height
  };
+ // 實際繪製的法蘭、夾爪與工件必須接在可達腕部上，而不是接在不可達的命令位置。
+ const tcpActual={x:wrist.x+X(3),y:wrist.y+Y(29)};
+ const unreachable=Math.hypot(wristTarget.x-wrist.x,wristTarget.y-wrist.y)>1.5;
 
  function joint(x,y,r,front='#f5c52e'){
   // 軸承外殼具有前後兩層，避免看起來像平面圓點。
@@ -322,15 +345,21 @@ function scene(row,idx,routeKey=route,canvasId="world"){
  // 腕部簡化為固定姿態的整合式外殼。
  // 目前資料只有 XYZ 與 A/B 通道，沒有提供 J4/J5/J6 的獨立角度；
  // 因此不再畫成三個會誤導使用者的活動關節。
- const flange={x:tcp.x,y:tcp.y+Y(1)};
+ const flange={x:tcpActual.x,y:tcpActual.y+Y(1)};
  robotLink(wrist,flange,X(13),3,'#cbd4cc','#87958b');
  roundRect(flange.x-X(7),flange.y-Y(2),X(14),Y(6),2,'#cbd4cc','#718078');
  // 末端兩指夾爪：指爪由法蘭向下伸出，夾持棒件而非整個腕部直接插入孔內。
  const gap=X(closed?4:10);
- line({x:tcp.x-X(5),y:flange.y+Y(5)},{x:tcp.x-X(5),y:flange.y+Y(5)+jawLen},'#e5ece6',X(3.5));
- line({x:tcp.x+X(5),y:flange.y+Y(5)},{x:tcp.x+X(5),y:flange.y+Y(5)+jawLen},'#e5ece6',X(3.5));
- line({x:tcp.x-X(5),y:flange.y+Y(5)+jawLen},{x:tcp.x-gap,y:flange.y+Y(5)+jawLen},'#e5ece6',X(3));
- line({x:tcp.x+X(5),y:flange.y+Y(5)+jawLen},{x:tcp.x+gap,y:flange.y+Y(5)+jawLen},'#e5ece6',X(3));
+ line({x:tcpActual.x-X(5),y:flange.y+Y(5)},{x:tcpActual.x-X(5),y:flange.y+Y(5)+jawLen},'#e5ece6',X(3.5));
+ line({x:tcpActual.x+X(5),y:flange.y+Y(5)},{x:tcpActual.x+X(5),y:flange.y+Y(5)+jawLen},'#e5ece6',X(3.5));
+ line({x:tcpActual.x-X(5),y:flange.y+Y(5)+jawLen},{x:tcpActual.x-gap,y:flange.y+Y(5)+jawLen},'#e5ece6',X(3));
+ line({x:tcpActual.x+X(5),y:flange.y+Y(5)+jawLen},{x:tcpActual.x+gap,y:flange.y+Y(5)+jawLen},'#e5ece6',X(3));
+ // 若命令 TCP 超出此二連桿示意模型工作範圍，以虛線標示目標差距，不拉長連桿硬接。
+ if(unreachable){
+  line(tcpActual,tcp,'#ff8d72',2,[4*sx,3*sx]);
+  circle(tcp.x,tcp.y,X(4),'#ff8d72','#ffe0d8',1.2);
+  text('超出示意手臂可達範圍',tcp.x+X(8),tcp.y-Y(8),'#ffad9a',9,'left');
+ }
  // 六個關節標示分開，避免把腕部三軸合併成一個裝飾標籤。
  text('J1',base.x-X(22),base.y-Y(35),'#ffe7a1',9,'center');
  text('J2',shoulder.x-X(22),shoulder.y-Y(21),'#ffe7a1',9,'center');
@@ -340,7 +369,7 @@ function scene(row,idx,routeKey=route,canvasId="world"){
  const held=phase>=1&&phase<6;
  const placed=phase>=6;
  const rodLen=Y(26);
- const partX=held?tcp.x:(placed?socketX:pickX);
+ const partX=held?tcpActual.x:(placed?socketX:pickX);
  // 對準階段（phase 4）棒件末端保留孔口上方間隙；phase 5 才沿 Z 軸下降進孔。
  const partY=held?flange.y+Y(5)+jawLen+Y(2):(placed?socketSurface-Y(14):pickSurface-rodLen);
  const rodBottom=partY+rodLen;
@@ -552,6 +581,54 @@ function routeStats(key){
 }
 const stats=Object.fromEntries(Object.keys(names).map(k=>[k,routeStats(k)]));
 
+// 將 P1 畫成原始基準；P2/P3 以相同時間索引相對 P1 的 XYZ 偏移放大 3 倍。
+function drawRouteOverlay(canvasId, xCol, yCol, xLabel, yLabel){
+ const canvas=$(canvasId); if(!canvas)return;
+ const rect=canvas.getBoundingClientRect();
+ const cssW=Math.max(300,rect.width||600), cssH=Math.max(230,rect.height||300);
+ const dpr=Math.max(1,window.devicePixelRatio||1);
+ canvas.width=Math.round(cssW*dpr); canvas.height=Math.round(cssH*dpr);
+ const ctx=canvas.getContext('2d');
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ ctx.clearRect(0,0,cssW,cssH);
+ const pad={l:48,r:18,t:20,b:38}, pw=cssW-pad.l-pad.r, ph=cssH-pad.t-pad.b;
+ const ref=data.P1;
+ const series={
+  P1:ref.map(r=>[r[xCol],r[yCol]]),
+  P2:data.P2.map((r,i)=>[ref[i][xCol]+3*(r[xCol]-ref[i][xCol]),ref[i][yCol]+3*(r[yCol]-ref[i][yCol])]),
+  P3:data.P3.map((r,i)=>[ref[i][xCol]+3*(r[xCol]-ref[i][xCol]),ref[i][yCol]+3*(r[yCol]-ref[i][yCol])])
+ };
+ const all=Object.values(series).flat();
+ let xmin=Math.min(...all.map(p=>p[0])),xmax=Math.max(...all.map(p=>p[0]));
+ let ymin=Math.min(...all.map(p=>p[1])),ymax=Math.max(...all.map(p=>p[1]));
+ const xr=Math.max(1,xmax-xmin),yr=Math.max(1,ymax-ymin);
+ xmin-=xr*.09;xmax+=xr*.09;ymin-=yr*.14;ymax+=yr*.14;
+ const scale=Math.min(pw/(xmax-xmin),ph/(ymax-ymin));
+ const plotW=(xmax-xmin)*scale,plotH=(ymax-ymin)*scale;
+ const ox=pad.l+(pw-plotW)/2,oy=pad.t+(ph-plotH)/2;
+ const X=v=>ox+(v-xmin)*scale,Y=v=>oy+plotH-(v-ymin)*scale;
+ ctx.font='11px system-ui,sans-serif';ctx.lineWidth=1;
+ for(let n=0;n<=4;n++){
+  const xv=xmin+(xmax-xmin)*n/4,x=X(xv);
+  ctx.strokeStyle='#e4ece6';ctx.beginPath();ctx.moveTo(x,oy);ctx.lineTo(x,oy+plotH);ctx.stroke();
+  ctx.fillStyle='#60756a';ctx.textAlign='center';ctx.textBaseline='top';ctx.fillText(xv.toFixed(0),x,oy+plotH+7);
+  const yv=ymin+(ymax-ymin)*n/4,y=Y(yv);
+  ctx.beginPath();ctx.moveTo(ox,y);ctx.lineTo(ox+plotW,y);ctx.stroke();
+  ctx.textAlign='right';ctx.textBaseline='middle';ctx.fillText(yv.toFixed(0),ox-7,y);
+ }
+ ctx.strokeStyle='#91a398';ctx.lineWidth=1.2;ctx.strokeRect(ox,oy,plotW,plotH);
+ ctx.fillStyle='#435b4e';ctx.textAlign='left';ctx.textBaseline='bottom';ctx.fillText(yLabel,ox,oy-4);
+ ctx.textAlign='right';ctx.fillText(xLabel,ox+plotW,oy+plotH+30);
+ const colors={P1:'#268bd2',P2:'#e39a27',P3:'#9b65c7'};
+ for(const key of ['P1','P2','P3']){
+  const pts=series[key];ctx.beginPath();
+  pts.forEach((p,i)=>{const x=X(p[0]),y=Y(p[1]);if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});
+  ctx.strokeStyle=colors[key];ctx.lineWidth=key==='P1'?3.5:3;ctx.lineJoin='round';ctx.lineCap='round';ctx.stroke();
+ }
+ const first=series.P1[0],last=series.P1.find((p,i)=>ref[i][1]===6)||series.P1[series.P1.length-1];
+ ctx.fillStyle='#23966b';ctx.beginPath();ctx.arc(X(first[0]),Y(first[1]),5.5,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.stroke();
+ ctx.fillStyle='#d34f49';ctx.fillRect(X(last[0])-5,Y(last[1])-5,10,10);ctx.strokeStyle='#fff';ctx.strokeRect(X(last[0])-5,Y(last[1])-5,10,10);
+}
 const comparisonRows=[
  {id:'length',label:'路徑總長',unit:'mm',better:'min',value:k=>stats[k].length,
   explain:'路徑總長越短，TCP 累積移動距離越少。本組數據由相鄰 XYZ 座標的三維距離累加。'},
@@ -683,5 +760,28 @@ setMode(false);window.addEventListener('resize',render);render();
 .scene canvas{background:#102921}
 @media(max-width:760px){
  .scene canvas{height:clamp(300px,72vw,390px)}
+}
+</style>
+
+
+<style>
+.route-overlay-card{margin:14px 0 18px;padding:18px;border:2px solid #b8d3c5;box-shadow:0 4px 16px rgba(20,60,43,.08)}
+.route-overlay-card h2{margin:0 0 7px}
+.route-overlay-card>p{margin:0 0 12px;color:#52685e;font-size:13px;line-height:1.65}
+.route-overlay-legend{display:flex;flex-wrap:wrap;gap:9px 18px;margin:8px 0 14px;font-size:13px;color:#334d42}
+.route-overlay-legend span{display:inline-flex;align-items:center;gap:6px}
+.route-dot{display:inline-block;width:11px;height:11px;border-radius:50%}
+.route-dot.p1{background:#268bd2}.route-dot.p2{background:#e39a27}.route-dot.p3{background:#9b65c7}
+.route-overlay-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.route-projection{min-width:0;border:1px solid #dce7e0;border-radius:9px;padding:10px;background:#fbfdfb}
+.route-projection h3{margin:0 0 7px;font-size:14px;color:#29483b}
+.route-projection canvas{display:block;width:100%;height:330px}
+.route-projection small{display:block;text-align:center;color:#64776d;font-size:11px}
+.route-overlay-note{margin-top:10px;padding:10px 12px;border-radius:7px;background:#eef5f1;color:#435d52;font-size:12px;line-height:1.6}
+@media(max-width:760px){
+ .route-overlay-card{padding:12px}
+ .route-overlay-grid{grid-template-columns:1fr}
+ .route-projection canvas{height:280px}
+ .route-overlay-legend{gap:7px 12px;font-size:11px}
 }
 </style>
